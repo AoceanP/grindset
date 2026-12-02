@@ -132,6 +132,11 @@ final class MethodStats
 		// The trip going on now, and the latest trips and sessions, newest first.
 		long tripStart = -1;
 		long tripXp;
+		// What the trip going on now used up, and what the last whole trip did, for Trips left.
+		final Map<Integer, Long> tripUsed = new HashMap<>();
+		Map<Integer, Long> lastTripUsed = new HashMap<>();
+		int tripsLeft = -1;
+		String tripsLeftItem;
 		long tripGp;
 		long tripHa;
 		final List<Trip> trips = new ArrayList<>();
@@ -214,6 +219,9 @@ final class MethodStats
 		/** The latest trips and sessions, newest first. */
 		final List<Trip> trips;
 		final List<Session> sessions;
+		/** Whole trips your bank and pack cover, as of closing the bank; -1 when not known. */
+		final int tripsLeft;
+		final String tripsLeftItem;
 
 		Snapshot(Entry e, boolean highAlchemy, boolean countDropped, boolean current, long nowMillis)
 		{
@@ -274,6 +282,8 @@ final class MethodStats
 			iconItemId = icon;
 			trips = new ArrayList<>(e.trips);
 			sessions = new ArrayList<>(e.sessions);
+			tripsLeft = e.tripsLeft;
+			tripsLeftItem = e.tripsLeftItem;
 		}
 
 		private static boolean isCoins(Line line)
@@ -351,6 +361,7 @@ final class MethodStats
 		}
 		Entry e = entry(method, skill);
 		add(e.used, itemId, itemName, quantity, unitPrice, haPrice, false);
+		e.tripUsed.merge(itemId, quantity, Long::sum);
 		e.tripGp -= quantity * unitPrice;
 		e.tripHa -= quantity * haPrice;
 		mark(e, nowMillis);
@@ -466,11 +477,65 @@ final class MethodStats
 			t.haValue = e.tripHa;
 			keep(e.trips, t, TRIPS_KEPT);
 			revision++;
+			if (!e.tripUsed.isEmpty())
+			{
+				e.lastTripUsed = new HashMap<>(e.tripUsed);
+			}
 		}
+		e.tripUsed.clear();
 		e.tripStart = -1;
 		e.tripXp = 0;
 		e.tripGp = 0;
 		e.tripHa = 0;
+	}
+
+	/**
+	 * WHAT: Works out how many more trips the current method's supplies cover, from what its last
+	 * trip used and what you have in the bank and your pack.
+	 * WHY: Closing the bank, you see "14 trips (Yew logs)" and know when to restock.
+	 * PRE: have holds item counts from the bank and inventory together.
+	 * POST: The current method's trips left is updated; methods that use nothing show none.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	synchronized void updateTripsLeft(Map<Integer, Long> have)
+	{
+		Entry e = current == null ? null : entries.get(current);
+		if (e == null)
+		{
+			return;
+		}
+		long[] left = tripsLeft(e.lastTripUsed, have);
+		e.tripsLeft = left == null ? -1 : (int) Math.min(Integer.MAX_VALUE, left[0]);
+		Line line = left == null ? null : e.used.get((int) left[1]);
+		e.tripsLeftItem = line == null ? null : line.name;
+		revision++;
+	}
+
+	/**
+	 * WHAT: Whole trips that what you have covers, and which item runs out first.
+	 * WHY: Kept apart from the stats so it can be tested.
+	 * PRE: perTrip is what one trip used; have is what you hold. Either may be empty.
+	 * POST: Nothing changes.
+	 * RETURN: {trips, item id that runs out first}, or null when the trip used nothing
+	 * THROWS: Nothing.
+	 */
+	static long[] tripsLeft(Map<Integer, Long> perTrip, Map<Integer, Long> have)
+	{
+		long[] best = null;
+		for (Map.Entry<Integer, Long> e : perTrip.entrySet())
+		{
+			if (e.getValue() == null || e.getValue() <= 0)
+			{
+				continue;
+			}
+			long trips = have.getOrDefault(e.getKey(), 0L) / e.getValue();
+			if (best == null || trips < best[0])
+			{
+				best = new long[]{trips, e.getKey()};
+			}
+		}
+		return best;
 	}
 
 	private static <T> void keep(List<T> list, T item, int max)

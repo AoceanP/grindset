@@ -145,6 +145,8 @@ public class GrindsetPlugin extends Plugin
 	// Each skill's XP right now, for time to level. Read by the panel.
 	private volatile Map<String, Integer> currentXp = Collections.emptyMap();
 	private Map<Integer, Integer> lastInventory;
+	// The bank as last seen open, for Trips left.
+	private Map<Integer, Integer> bankCounts;
 	private final MethodDetector.Context context = new MethodDetector.Context();
 	private int lastGotrTick = -1000;
 	// Whether the bank was open last tick, so opening it ends the trip once.
@@ -239,6 +241,12 @@ public class GrindsetPlugin extends Plugin
 	@Subscribe
 	public void onItemContainerChanged(ItemContainerChanged event)
 	{
+		if (event.getContainerId() == InventoryID.BANK)
+		{
+			// Remembered for Trips left, worked out when the bank closes.
+			bankCounts = counts(event.getItemContainer());
+			return;
+		}
 		if (event.getContainerId() != InventoryID.INV)
 		{
 			return;
@@ -339,6 +347,7 @@ public class GrindsetPlugin extends Plugin
 		context.regionId = me == null || me.getLocalLocation() == null ? -1
 			: WorldPoint.fromLocalInstance(client, me.getLocalLocation()).getRegionID();
 		context.inGotr = now - lastGotrTick <= GOTR_TICKS;
+		context.inInstance = client.getTopLevelWorldView().isInstance();
 		context.fighting = me != null && me.getInteracting() instanceof NPC;
 		context.currentMethod = stats.getCurrent();
 		context.currentLastMillis = stats.lastMillis(context.currentMethod);
@@ -349,6 +358,10 @@ public class GrindsetPlugin extends Plugin
 		{
 			// Banking ends the trip for the trip log.
 			stats.endTrip(millis);
+		}
+		if (!bankOpen && bankWasOpen && bankCounts != null)
+		{
+			stats.updateTripsLeft(have(bankCounts, lastInventory));
 		}
 		bankWasOpen = bankOpen;
 		Map<String, Long> xp = new HashMap<>(xpThisTick);
@@ -581,6 +594,28 @@ public class GrindsetPlugin extends Plugin
 		{
 			SwingUtilities.invokeLater(p::refresh);
 		}
+	}
+
+	/**
+	 * WHAT: The bank and inventory counts added together.
+	 * WHY: Trips left counts what you're carrying as well as what's in the bank.
+	 * PRE: Either may be null.
+	 * POST: Nothing changes.
+	 * RETURN: item id to count
+	 * THROWS: Nothing.
+	 */
+	static Map<Integer, Long> have(Map<Integer, Integer> bank, Map<Integer, Integer> inventory)
+	{
+		Map<Integer, Long> have = new HashMap<>();
+		if (bank != null)
+		{
+			bank.forEach((id, n) -> have.merge(id, (long) n, Long::sum));
+		}
+		if (inventory != null)
+		{
+			inventory.forEach((id, n) -> have.merge(id, (long) n, Long::sum));
+		}
+		return have;
 	}
 
 	private boolean isBankOpen()

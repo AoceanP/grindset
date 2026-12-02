@@ -113,12 +113,17 @@ final class MethodDetector
 	/**
 	 * What the player was doing this tick, apart from XP and items.
 	 */
+	static final String MAHOGANY_HOMES = "Mahogany Homes";
+	private static final String MAHOGANY_HOMES_SKILL = "Construction";
+
 	static final class Context
 	{
 		String menuOption;
 		String menuTarget;
 		int menuTick = -100;
 		int regionId = -1;
+		/** In an instance, such as your house; Construction outside one is Mahogany Homes. */
+		boolean inInstance;
 		boolean inGotr;
 		boolean fighting;
 		/** The method being done, and when it was last done. */
@@ -300,10 +305,11 @@ final class MethodDetector
 		// A known family first: "Barbarian fishing", "Guardians of the Rift".
 		for (Pending p : near)
 		{
-			if (p.gained && !claimed.contains(p))
+			if (!claimed.contains(p))
 			{
 				MethodBook.Def def = book.forItem(p.item.name, ctx.inGotr);
-				if (def != null && def.hasSkill(skill))
+				// A minigame's items count going in too: Tithe Farm fruit into the sack.
+				if (def != null && def.hasSkill(skill) && (p.gained || def.minigame))
 				{
 					return new String[]{def.name, def.skills.get(0)};
 				}
@@ -314,6 +320,11 @@ final class MethodDetector
 		if (game != null)
 		{
 			return new String[]{game.name, game.skills.get(0)};
+		}
+		if (MAHOGANY_HOMES_SKILL.equals(skill) && !ctx.inInstance && ctx.regionId >= 0)
+		{
+			// Construction only gives XP in your house (an instance) or on a Mahogany Homes contract.
+			return new String[]{MAHOGANY_HOMES, skill};
 		}
 		if ("Agility".equals(skill))
 		{

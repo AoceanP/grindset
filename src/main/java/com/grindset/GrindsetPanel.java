@@ -806,7 +806,8 @@ class GrindsetPanel extends PluginPanel
 		for (MethodStats.Snapshot s : methods)
 		{
 			sb.append(s.name).append(s.xp).append(s.value).append(s.now).append(s.away).append(s.games)
-				.append(s.trips.size()).append(s.trips.isEmpty() ? 0 : s.trips.get(0).endMillis).append(s.sessions.size()).append(';');
+				.append(s.trips.size()).append(s.trips.isEmpty() ? 0 : s.trips.get(0).endMillis).append(s.sessions.size())
+				.append(s.tripsLeft).append(';');
 		}
 		return sb.toString();
 	}
@@ -1328,6 +1329,12 @@ class GrindsetPanel extends PluginPanel
 			rows.add(row("Best session", Format.compact(s.bestXpPerHour) + " XP/hr", TEXT,
 				"Your best XP/hr for this method in one session of at least 10 minutes"));
 		}
+		if (s.tripsLeft >= 0)
+		{
+			rows.add(row("Trips left", String.format(Locale.US, "%,d", s.tripsLeft)
+				+ (s.tripsLeftItem == null ? "" : " (" + s.tripsLeftItem + ")"), s.tripsLeft <= 2 ? LOSS : TEXT,
+				"Whole trips your bank and pack cover, from what your last trip used. The item in brackets runs out first."));
+		}
 		boolean highAlchemy = config.price() == GrindsetConfig.Price.HIGH_ALCHEMY;
 		if (!s.trips.isEmpty())
 		{
@@ -1343,6 +1350,10 @@ class GrindsetPanel extends PluginPanel
 		if (!s.sessions.isEmpty())
 		{
 			rows.add(row("Recent sessions", "", TEXT, "Your latest logins at this method of 5 minutes or more"));
+			if (s.sessions.size() >= 2)
+			{
+				rows.add(new SessionChart(s.sessions));
+			}
 			for (int i = 0; i < Math.min(SHOWN_SESSIONS, s.sessions.size()); i++)
 			{
 				MethodStats.Session x = s.sessions.get(i);

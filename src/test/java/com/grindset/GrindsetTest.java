@@ -279,6 +279,25 @@ public class GrindsetTest
 	}
 
 	@Test
+	public void titheFarmPyramidPlunderAndMahoganyHomes()
+	{
+		assertEquals("Tithe Farm", only(tick(xp("Farming", 60), Collections.singletonList(item("Golovanova fruit", 1, 0)),
+			Collections.emptyList())).method);
+		// The fruit going into the sack counts too.
+		assertEquals("Tithe Farm", only(tick(xp("Farming", 600), Collections.emptyList(),
+			Collections.singletonList(item("Golovanova fruit", 100, 0)))).method);
+		ctx.regionId = 7749;
+		assertEquals("Pyramid Plunder", only(tick(xp("Thieving", 300), Collections.emptyList(), Collections.emptyList())).method);
+		ctx.regionId = 12342;
+		ctx.inInstance = false;
+		assertEquals("Mahogany Homes", only(tick(xp("Construction", 500), Collections.emptyList(),
+			Collections.singletonList(item("Oak plank", 2, 300)))).method);
+		ctx.inInstance = true;
+		assertEquals("In your house it's the plank", "Oak plank", only(tick(xp("Construction", 120), Collections.emptyList(),
+			Collections.singletonList(item("Oak plank", 2, 300)))).method);
+	}
+
+	@Test
 	public void minigameEndMessagesCountGames()
 	{
 		assertArrayEquals(new String[]{"Wintertodt", "Firemaking"},
@@ -679,5 +698,38 @@ public class GrindsetTest
 		assertEquals("Wintertodt", areas.get("6462"));
 		assertEquals("Blast Furnace", areas.get("7757"));
 		assertEquals("Temple of the Eye", areas.get("14484"));
+	}
+
+	@Test
+	public void tripsLeftCountsWholeTripsAndTheItemThatRunsOutFirst()
+	{
+		java.util.Map<Integer, Long> perTrip = new java.util.HashMap<>();
+		perTrip.put(1, 27L);
+		perTrip.put(2, 1L);
+		java.util.Map<Integer, Long> have = new java.util.HashMap<>();
+		have.put(1, 400L);
+		have.put(2, 9L);
+		long[] left = MethodStats.tripsLeft(perTrip, have);
+		org.junit.Assert.assertEquals(9, left[0]);
+		org.junit.Assert.assertEquals(2, left[1]);
+		have.put(2, 100L);
+		org.junit.Assert.assertEquals("400 / 27 is 14 whole trips", 14, MethodStats.tripsLeft(perTrip, have)[0]);
+		org.junit.Assert.assertNull("a trip that used nothing", MethodStats.tripsLeft(new java.util.HashMap<>(), have));
+		java.util.Map<Integer, Integer> bank = new java.util.HashMap<>();
+		bank.put(1, 10);
+		java.util.Map<Integer, Integer> pack = new java.util.HashMap<>();
+		pack.put(1, 5);
+		org.junit.Assert.assertEquals(Long.valueOf(15), GrindsetPlugin.have(bank, pack).get(1));
+		org.junit.Assert.assertTrue(GrindsetPlugin.have(null, null).isEmpty());
+	}
+
+	@Test
+	public void sessionChartScalesToTheBestSession()
+	{
+		double[] h = SessionChart.heights(new double[]{50_000, 100_000, 0});
+		org.junit.Assert.assertEquals(0.5, h[0], 1e-9);
+		org.junit.Assert.assertEquals(1.0, h[1], 1e-9);
+		org.junit.Assert.assertEquals(0.0, h[2], 1e-9);
+		org.junit.Assert.assertEquals(0.0, SessionChart.heights(new double[]{0, 0})[0], 1e-9);
 	}
 }

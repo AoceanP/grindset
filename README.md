@@ -23,6 +23,8 @@ The skill and level you pick on Goals and Compare are remembered. Click a method
 - **Your level** and how far you are through it, as a bar.
 - **Best session:** your best XP/hr for the method in one session of at least 10 minutes.
 - **Recent trips:** your last three trips, each from leaving the bank to banking again, with how long it took, the XP and the profit.
+- **Trips left:** when you close the bank, how many more trips your bank and pack cover from what your last trip used, and which item runs out first.
+- **Session chart:** your XP/hr in your latest sessions as a small bar chart, with your best in green.
 - **Recent sessions:** your last five logins at the method (5 minutes or more), with hours of play and XP/hr, so you can see if you're getting faster.
 - **Dropping:** power-chopping and 3-tick fishing are spotted, so the card says "dropping" instead of showing a made-up GP/hr.
 

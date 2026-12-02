@@ -92,5 +92,8 @@
 {"name": "Hallowed Sepulchre", "skills": ["Agility"], "items": [], "minigame": true, "rewards": ["Hallowed mark"],
  "regions": [8797, 9051, 9052, 9053, 9054, 9309, 9563, 9565, 9821, 10074, 10075, 10077]},
 {"name": "Volcanic Mine", "skills": ["Mining"], "items": [], "minigame": true,
- "regions": [15262, 15263]}
+ "regions": [15262, 15263]},
+{"name": "Tithe Farm", "skills": ["Farming"], "items": ["Golovanova fruit", "Bologano fruit", "Logavano fruit"], "minigame": true},
+{"name": "Pyramid Plunder", "skills": ["Thieving"], "items": [], "minigame": true, "regions": [7749]},
+{"name": "Mahogany Homes", "skills": ["Construction"], "items": [], "minigame": true}
 ]
