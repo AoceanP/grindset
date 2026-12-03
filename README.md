@@ -59,3 +59,7 @@ Right-click > **Combine into** adds a card's stats to another card of the same s
 ## Privacy
 
 Everything stays in your RuneLite settings. Nothing is sent anywhere.
+
+## Support
+
+These plugins are free and always will be. If one has added something to your game and you'd like to say thanks, you can leave a tip on [Ko-fi](https://ko-fi.com/aoceanp). Prefer crypto? Message me on Discord: `quantumcat9875`. Tips are never expected, and they don't unlock anything.
