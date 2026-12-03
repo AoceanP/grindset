@@ -29,8 +29,10 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.LongSupplier;
 
 /**
@@ -141,6 +143,8 @@ final class MethodStats
 		long tripHa;
 		final List<Trip> trips = new ArrayList<>();
 		final List<Session> sessions = new ArrayList<>();
+		// Methods combined into this one: what they do from now on counts here too.
+		final Set<String> includes = new LinkedHashSet<>();
 
 		Entry(String name, String skill)
 		{
@@ -175,6 +179,8 @@ final class MethodStats
 		double bestXpPerHour;
 		List<Trip> trips;
 		List<Session> sessions;
+		/** Methods combined into this one; missing in saves from before 1.4.0. */
+		List<String> includes;
 	}
 
 	static final class SavedLine
@@ -222,6 +228,8 @@ final class MethodStats
 		/** Whole trips your bank and pack cover, as of closing the bank; -1 when not known. */
 		final int tripsLeft;
 		final String tripsLeftItem;
+		/** Methods combined into this one, in the order they were added. */
+		final List<String> includes;
 
 		Snapshot(Entry e, boolean highAlchemy, boolean countDropped, boolean current, long nowMillis)
 		{
@@ -284,6 +292,7 @@ final class MethodStats
 			sessions = new ArrayList<>(e.sessions);
 			tripsLeft = e.tripsLeft;
 			tripsLeftItem = e.tripsLeftItem;
+			includes = new ArrayList<>(e.includes);
 		}
 
 		private static boolean isCoins(Line line)
@@ -308,6 +317,8 @@ final class MethodStats
 	}
 
 	private final Map<String, Entry> entries = new LinkedHashMap<>();
+	/** A combined method's name to the card it counts toward, rebuilt from each entry's includes. */
+	private final Map<String, String> combinedInto = new HashMap<>();
 	private String current;
 	private int revision;
 	private LongSupplier clock = System::currentTimeMillis;
@@ -387,7 +398,7 @@ final class MethodStats
 	 */
 	synchronized void setArea(String method, String area)
 	{
-		Entry e = method == null || area == null ? null : entries.get(method);
+		Entry e = method == null || area == null ? null : entries.get(resolve(method));
 		if (e != null && !area.equals(e.area))
 		{
 			e.area = area;
@@ -400,7 +411,7 @@ final class MethodStats
 	 */
 	synchronized void recordDropped(String method, int itemId, long quantity)
 	{
-		Entry e = method == null ? null : entries.get(method);
+		Entry e = method == null ? null : entries.get(resolve(method));
 		if (e == null || quantity <= 0 || !e.made.containsKey(itemId))
 		{
 			return;
@@ -418,7 +429,7 @@ final class MethodStats
 
 	private Entry entry(String method, String skill)
 	{
-		Entry e = entries.computeIfAbsent(method, n -> new Entry(n, skill));
+		Entry e = entries.computeIfAbsent(resolve(method), n -> new Entry(n, skill));
 		if (e.skill == null)
 		{
 			e.skill = skill;
@@ -552,7 +563,7 @@ final class MethodStats
 	 */
 	synchronized boolean hasMade(String method, int itemId)
 	{
-		Entry e = method == null ? null : entries.get(method);
+		Entry e = method == null ? null : entries.get(resolve(method));
 		return e != null && e.made.containsKey(itemId);
 	}
 
@@ -569,7 +580,7 @@ final class MethodStats
 	 */
 	synchronized String skillOf(String method)
 	{
-		Entry e = method == null ? null : entries.get(method);
+		Entry e = method == null ? null : entries.get(resolve(method));
 		return e == null ? null : e.skill;
 	}
 
@@ -578,7 +589,7 @@ final class MethodStats
 	 */
 	synchronized long lastMillis(String method)
 	{
-		Entry e = method == null ? null : entries.get(method);
+		Entry e = method == null ? null : entries.get(resolve(method));
 		return e == null ? -1 : e.activity.getLastMillis();
 	}
 
@@ -663,6 +674,8 @@ final class MethodStats
 	{
 		if (entries.remove(method) != null)
 		{
+			// Whatever was combined into it is tracked on its own again.
+			rebuildCombined();
 			revision++;
 		}
 		if (method.equals(current))
@@ -679,12 +692,179 @@ final class MethodStats
 		Entry e = entries.get(method);
 		if (e != null)
 		{
-			entries.put(method, new Entry(method, e.skill));
+			Entry fresh = new Entry(method, e.skill);
+			// Resetting clears the numbers, not what's combined into it.
+			fresh.includes.addAll(e.includes);
+			entries.put(method, fresh);
 			if (method.equals(current))
 			{
 				current = null;
 			}
 			revision++;
+		}
+	}
+
+	/**
+	 * WHAT: The card a method's actions count toward.
+	 * FUNCTION: combinedInto holds each combined name and the card it went into; anything else is its own card.
+	 * WHY: After "Prayer potion(4)" is combined into "Prayer potion(3)", a lucky 4-dose from an Amulet of chemistry
+	 * should add to the 3-dose card instead of making a new one.
+	 * PRE: Called with this object's lock held.
+	 * POST: Nothing changes.
+	 * RETURN: the card's name, which is method itself when it isn't combined (null stays null)
+	 * THROWS: Nothing.
+	 */
+	private String resolve(String method)
+	{
+		String into = method == null ? null : combinedInto.get(method);
+		return into == null ? method : into;
+	}
+
+	/**
+	 * WHAT: Rebuilds combinedInto from every card's includes.
+	 * FUNCTION: It clears the map and adds each included name pointing at its card. A name that's a card of its own
+	 * is skipped, so a card always wins over an old combine.
+	 * WHY: The includes live on the cards so they're saved with them; the map just makes lookups quick.
+	 * PRE: Called with this object's lock held.
+	 * POST: combinedInto matches the cards.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void rebuildCombined()
+	{
+		combinedInto.clear();
+		for (Entry e : entries.values())
+		{
+			for (String n : e.includes)
+			{
+				if (!entries.containsKey(n))
+				{
+					combinedInto.put(n, e.name);
+				}
+			}
+		}
+	}
+
+	/**
+	 * WHAT: Combines one method into another: their stats add up on one card, and from now on the first counts as
+	 * the second.
+	 * FUNCTION: If from is being done now, its trip is closed first and into becomes the current method. Then XP,
+	 * made, used, dropped, actions, games, active and trip time, this session's numbers and the trip and session logs
+	 * are added onto into; the best XP/hr keeps the higher of the two. from and anything already combined into it are
+	 * added to into's includes, and from's card goes away.
+	 * WHY: The same grind can show up as two methods, like 3-dose and 4-dose potions, and seeing them together tells
+	 * you more. Asked for in Grindset issue #1.
+	 * PRE: from and into are names of two different cards.
+	 * POST: Only into is left, with both sets of numbers; revision moves on so the panel and save notice.
+	 * RETURN: true when they were combined, false when either name isn't a card or they're the same
+	 * THROWS: Nothing.
+	 */
+	synchronized boolean combine(String from, String into)
+	{
+		Entry a = from == null ? null : entries.get(from);
+		Entry b = into == null ? null : entries.get(into);
+		if (a == null || b == null || a == b)
+		{
+			return false;
+		}
+		if (from.equals(current))
+		{
+			a.trip.end();
+			closeTrip(a, a.activity.getLastMillis());
+			current = into;
+		}
+		a.xp.forEach((skill, n) -> b.xp.merge(skill, n, Long::sum));
+		addLines(a.made, b.made);
+		addLines(a.used, b.used);
+		a.dropped.forEach((id, n) -> b.dropped.merge(id, n, Long::sum));
+		b.actions += a.actions;
+		b.games += a.games;
+		b.bestXpPerHour = Math.max(b.bestXpPerHour, a.bestXpPerHour);
+		b.activity.restore(b.activity.getActiveMillis() + a.activity.getActiveMillis(),
+			Math.max(b.activity.getLastMillis(), a.activity.getLastMillis()));
+		b.trip.add(a.trip);
+		b.sessionXp += a.sessionXp;
+		b.session.restore(b.session.getActiveMillis() + a.session.getActiveMillis(),
+			Math.max(b.session.getLastMillis(), a.session.getLastMillis()));
+		addNewest(a.trips, b.trips, (x, y) -> Long.compare(y.endMillis, x.endMillis), TRIPS_KEPT);
+		addNewest(a.sessions, b.sessions, (x, y) -> Long.compare(y.endMillis, x.endMillis), SESSIONS_KEPT);
+		if (b.lastTripUsed.isEmpty())
+		{
+			b.lastTripUsed = a.lastTripUsed;
+		}
+		if (b.tripsLeft < 0)
+		{
+			b.tripsLeft = a.tripsLeft;
+			b.tripsLeftItem = a.tripsLeftItem;
+		}
+		if (b.area == null)
+		{
+			b.area = a.area;
+		}
+		b.includes.add(from);
+		b.includes.addAll(a.includes);
+		b.includes.remove(into);
+		entries.remove(from);
+		rebuildCombined();
+		revision++;
+		return true;
+	}
+
+	/**
+	 * WHAT: Tracks a combined method on its own again.
+	 * FUNCTION: It takes name out of into's includes and rebuilds combinedInto.
+	 * WHY: If you combined the wrong thing, you can stop it. The stats so far stay on into's card, since there's no
+	 * telling which part came from which.
+	 * PRE: into is a card; name is one of its includes.
+	 * POST: name's next action makes a card of its own.
+	 * RETURN: true when name was combined into into
+	 * THROWS: Nothing.
+	 */
+	synchronized boolean separate(String into, String name)
+	{
+		Entry e = into == null ? null : entries.get(into);
+		if (e == null || name == null || !e.includes.remove(name))
+		{
+			return false;
+		}
+		rebuildCombined();
+		revision++;
+		return true;
+	}
+
+	/**
+	 * WHAT: Adds one method's item lines onto another's.
+	 * FUNCTION: A new item is copied in; one already there gets the quantity added and keeps the newer prices.
+	 * WHY: Combining keeps every item each method made or used.
+	 * PRE: Called with this object's lock held.
+	 * POST: into holds both.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private static void addLines(Map<Integer, Line> from, Map<Integer, Line> into)
+	{
+		for (Line line : from.values())
+		{
+			add(into, line.itemId, line.name, line.quantity, line.unitPrice, line.haPrice, line.reward);
+		}
+	}
+
+	/**
+	 * WHAT: Adds one log onto another and keeps only the newest.
+	 * FUNCTION: It adds everything, sorts newest first with newestFirst, and trims to max.
+	 * WHY: The trip and session logs keep 10 each, so a combined card shows the latest 10 of both.
+	 * PRE: Called with this object's lock held.
+	 * POST: into is newest first and no longer than max.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private static <T> void addNewest(List<T> from, List<T> into, java.util.Comparator<T> newestFirst, int max)
+	{
+		into.addAll(from);
+		into.sort(newestFirst);
+		while (into.size() > max)
+		{
+			into.remove(into.size() - 1);
 		}
 	}
 
@@ -725,6 +905,7 @@ final class MethodStats
 			s.bestXpPerHour = e.bestXpPerHour;
 			s.trips = new ArrayList<>(e.trips);
 			s.sessions = new ArrayList<>(e.sessions);
+			s.includes = e.includes.isEmpty() ? null : new ArrayList<>(e.includes);
 			out.add(s);
 		}
 		return out;
@@ -803,8 +984,16 @@ final class MethodStats
 					e.sessions.add(x);
 				}
 			}
+			for (String n : s.includes == null ? Collections.<String>emptyList() : s.includes)
+			{
+				if (n != null && !n.trim().isEmpty() && !n.equals(e.name))
+				{
+					e.includes.add(n);
+				}
+			}
 			entries.put(e.name, e);
 		}
+		rebuildCombined();
 		revision++;
 	}
 

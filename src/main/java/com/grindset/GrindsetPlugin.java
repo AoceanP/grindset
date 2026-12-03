@@ -575,6 +575,46 @@ public class GrindsetPlugin extends Plugin
 		});
 	}
 
+	/**
+	 * WHAT: Combines one method into another, from the panel's right-click menu.
+	 * FUNCTION: On the client thread, stats.combine() adds from onto into, then the methods are saved and the panel
+	 * refreshes.
+	 * WHY: The stats are recorded on the client thread, so they're changed there too.
+	 * PRE: Any thread.
+	 * POST: from's card is gone and its numbers are on into's; from now on from counts as into.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	void combineMethods(String from, String into)
+	{
+		clientThread.invokeLater(() ->
+		{
+			stats.combine(from, into);
+			save();
+			refreshPanel();
+		});
+	}
+
+	/**
+	 * WHAT: Tracks a combined method on its own again, from the panel's right-click menu.
+	 * FUNCTION: On the client thread, stats.separate() takes name out of into's card, then it's saved and the panel
+	 * refreshes.
+	 * WHY: Undoes a combine for whatever you do next; the stats so far stay where they are.
+	 * PRE: Any thread.
+	 * POST: name's next action makes its own card.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	void separateMethod(String into, String name)
+	{
+		clientThread.invokeLater(() ->
+		{
+			stats.separate(into, name);
+			save();
+			refreshPanel();
+		});
+	}
+
 	void removeMethod(String method)
 	{
 		clientThread.invokeLater(() ->

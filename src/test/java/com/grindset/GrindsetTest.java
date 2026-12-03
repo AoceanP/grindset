@@ -732,4 +732,74 @@ public class GrindsetTest
 		org.junit.Assert.assertEquals(0.0, h[2], 1e-9);
 		org.junit.Assert.assertEquals(0.0, SessionChart.heights(new double[]{0, 0})[0], 1e-9);
 	}
+
+	@Test
+	public void combiningAddsTheStatsAndKeepsCountingOnOneCard()
+	{
+		long[] now = {1_000_000L};
+		MethodStats s = new MethodStats();
+		s.setClock(() -> now[0]);
+		String three = "Prayer potion(3)";
+		String four = "Prayer potion(4)";
+		s.recordXp(three, "Herblore", "Herblore", 87, now[0]);
+		s.recordMade(three, "Herblore", 139, three, 10, 9_000, 0, false, now[0]);
+		now[0] += 60_000;
+		s.recordXp(four, "Herblore", "Herblore", 87, now[0]);
+		s.recordMade(four, "Herblore", 2434, four, 1, 12_000, 0, false, now[0]);
+		org.junit.Assert.assertTrue(s.combine(four, three));
+		java.util.List<MethodStats.Snapshot> list = s.snapshot(false, false);
+		org.junit.Assert.assertEquals("one card left", 1, list.size());
+		MethodStats.Snapshot card = list.get(0);
+		org.junit.Assert.assertEquals(three, card.name);
+		org.junit.Assert.assertEquals(174, card.xp);
+		org.junit.Assert.assertEquals(11, card.made);
+		org.junit.Assert.assertEquals(java.util.Collections.singletonList(four), card.includes);
+		org.junit.Assert.assertEquals("the method being done follows the combine", three, s.getCurrent());
+
+		now[0] += 60_000;
+		s.recordXp(four, "Herblore", "Herblore", 87, now[0]);
+		org.junit.Assert.assertEquals("a later 4-dose counts on the 3-dose card", 1, s.snapshot(false, false).size());
+		org.junit.Assert.assertEquals(261, s.snapshot(false, false).get(0).xp);
+
+		org.junit.Assert.assertFalse("a card can't combine into itself", s.combine(three, three));
+		org.junit.Assert.assertFalse("a name that isn't a card", s.combine("Nothing", three));
+	}
+
+	@Test
+	public void combinesAreSavedAndCanBeUndone()
+	{
+		MethodStats s = new MethodStats();
+		s.recordXp("A", "Herblore", "Herblore", 10, 1_000);
+		s.recordXp("B", "Herblore", "Herblore", 10, 2_000);
+		s.combine("B", "A");
+		MethodStats loaded = new MethodStats();
+		loaded.importState(s.exportState());
+		loaded.recordXp("B", "Herblore", "Herblore", 10, 3_000);
+		org.junit.Assert.assertEquals("the combine survives a save", 1, loaded.snapshot(false, false).size());
+		org.junit.Assert.assertEquals(30, loaded.snapshot(false, false).get(0).xp);
+
+		org.junit.Assert.assertTrue(loaded.separate("A", "B"));
+		loaded.recordXp("B", "Herblore", "Herblore", 10, 4_000);
+		org.junit.Assert.assertEquals("B gets its own card again", 2, loaded.snapshot(false, false).size());
+		org.junit.Assert.assertFalse(loaded.separate("A", "B"));
+
+		loaded.combine("B", "A");
+		loaded.reset("A");
+		loaded.recordXp("B", "Herblore", "Herblore", 10, 5_000);
+		org.junit.Assert.assertEquals("resetting keeps the combine", 1, loaded.snapshot(false, false).size());
+		loaded.remove("A");
+		loaded.recordXp("B", "Herblore", "Herblore", 10, 6_000);
+		org.junit.Assert.assertEquals("removing the card frees what was in it", "B", loaded.snapshot(false, false).get(0).name);
+	}
+
+	@Test
+	public void oldSavesWithoutCombinesStillLoad()
+	{
+		MethodStats.Saved old = new MethodStats.Saved();
+		old.name = "Yew logs";
+		old.skill = "Woodcutting";
+		MethodStats s = new MethodStats();
+		s.importState(java.util.Collections.singletonList(old));
+		org.junit.Assert.assertTrue(s.snapshot(false, false).get(0).includes.isEmpty());
+	}
 }

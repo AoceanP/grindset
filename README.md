@@ -54,6 +54,8 @@ The method you're doing is shown on screen with its XP/hr, GP/hr and time to you
 
 Right-click a card to **Hide**, **Reset stats** or **Remove** it.
 
+Right-click > **Combine into** adds a card's stats to another card of the same skill, and from then on it counts there. Handy for 3-dose and 4-dose potions when an Amulet of chemistry or Alchemist's amulet adds a dose now and then. The card lists what it **Includes**, and right-click > **Track on its own** stops counting one there again; the stats so far stay on the card.
+
 ## Privacy
 
 Everything stays in your RuneLite settings. Nothing is sent anywhere.

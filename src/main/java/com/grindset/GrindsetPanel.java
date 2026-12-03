@@ -54,12 +54,15 @@ import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JList;
+import javax.swing.JMenu;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
+import javax.swing.event.PopupMenuEvent;
+import javax.swing.event.PopupMenuListener;
 import net.runelite.api.Experience;
 import net.runelite.api.Skill;
 import net.runelite.client.game.ItemManager;
@@ -283,6 +286,7 @@ class GrindsetPanel extends PluginPanel
 				methods.add(s);
 			}
 		}
+		listed = methods;
 		Map<String, Integer> xp = plugin.getCurrentXp();
 		updateSkillBoxes(methods);
 		String key = tab + "|" + plugin.getRateTick() + "|" + hidden + "|" + config.price() + "|" + config.countDropped() + "|"
@@ -807,7 +811,7 @@ class GrindsetPanel extends PluginPanel
 		{
 			sb.append(s.name).append(s.xp).append(s.value).append(s.now).append(s.away).append(s.games)
 				.append(s.trips.size()).append(s.trips.isEmpty() ? 0 : s.trips.get(0).endMillis).append(s.sessions.size())
-				.append(s.tripsLeft).append(';');
+				.append(s.tripsLeft).append(s.includes).append(';');
 		}
 		return sb.toString();
 	}
@@ -1294,6 +1298,11 @@ class GrindsetPanel extends PluginPanel
 				rows.add(row("+ " + skill, Format.compact(rate) + " XP/hr", MUTED, "XP per hour in " + skill + " from this method"));
 			}
 		});
+		if (!s.includes.isEmpty())
+		{
+			rows.add(row("Includes", String.join(", ", s.includes), MUTED,
+				"Combined into this card: they count here. Right-click > Track on its own to undo."));
+		}
 		if (s.games > 0)
 		{
 			rows.add(row("Games played", String.format(Locale.US, "%,d", s.games), TEXT, null));
@@ -1367,7 +1376,7 @@ class GrindsetPanel extends PluginPanel
 	// ---- Clicks and menus ---------------------------------------------------------------
 
 	/**
-	 * Left-click folds or opens; right-click shows Hide, Reset stats and Remove.
+	 * Left-click folds or opens; right-click shows Hide, Reset stats, Remove, Combine into and Track on its own.
 	 */
 	private void clickable(JPanel panel, String method, String tooltip)
 	{
@@ -1401,6 +1410,9 @@ class GrindsetPanel extends PluginPanel
 		});
 	}
 
+	/** The cards shown at the last refresh, so a card's menu can offer the others to combine with. */
+	private volatile List<MethodStats.Snapshot> listed = new ArrayList<>();
+
 	private JPopupMenu menu(String method)
 	{
 		JPopupMenu menu = new JPopupMenu();
@@ -1422,10 +1434,89 @@ class GrindsetPanel extends PluginPanel
 				plugin.removeMethod(method);
 			}
 		});
+		JMenu combine = new JMenu("Combine into");
+		combine.setToolTipText("Add this method's stats to another card, and count it there from now on");
+		JMenu separate = new JMenu("Track on its own");
+		separate.setToolTipText("Stop counting a combined method here. Its stats so far stay on this card.");
+		menu.addPopupMenuListener(new PopupMenuListener()
+		{
+			@Override
+			public void popupMenuWillBecomeVisible(PopupMenuEvent e)
+			{
+				fillCombine(method, combine, separate);
+			}
+
+			@Override
+			public void popupMenuWillBecomeInvisible(PopupMenuEvent e)
+			{
+			}
+
+			@Override
+			public void popupMenuCanceled(PopupMenuEvent e)
+			{
+			}
+		});
 		menu.add(hide);
 		menu.add(reset);
 		menu.add(remove);
+		menu.addSeparator();
+		menu.add(combine);
+		menu.add(separate);
 		return menu;
+	}
+
+	/**
+	 * WHAT: Fills a card's Combine into and Track on its own menus just before they show.
+	 * FUNCTION: Combine into lists every other card of the same skill from listed; picking one asks first, then
+	 * plugin.combineMethods() does it. Track on its own lists what's combined into this card, and picking one calls
+	 * plugin.separateMethod(). A menu with nothing in it is greyed out.
+	 * WHY: Filling them on open means they always match the cards you see, even if a new one appeared since the card
+	 * was built.
+	 * PRE: Swing thread.
+	 * POST: Both menus hold fresh items.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void fillCombine(String method, JMenu combine, JMenu separate)
+	{
+		combine.removeAll();
+		separate.removeAll();
+		MethodStats.Snapshot self = null;
+		for (MethodStats.Snapshot s : listed)
+		{
+			if (s.name.equals(method))
+			{
+				self = s;
+			}
+		}
+		if (self != null)
+		{
+			for (MethodStats.Snapshot s : listed)
+			{
+				if (!s.name.equals(method) && s.skill.equals(self.skill))
+				{
+					String into = s.name;
+					JMenuItem item = new JMenuItem(into);
+					item.addActionListener(e ->
+					{
+						if (confirm("Combine " + method + " into " + into + "?\n\nTheir stats add up on " + into
+							+ "'s card, and from now on " + method + " counts as " + into + "."))
+						{
+							plugin.combineMethods(method, into);
+						}
+					});
+					combine.add(item);
+				}
+			}
+			for (String name : self.includes)
+			{
+				JMenuItem item = new JMenuItem(name);
+				item.addActionListener(e -> plugin.separateMethod(method, name));
+				separate.add(item);
+			}
+		}
+		combine.setEnabled(combine.getItemCount() > 0);
+		separate.setEnabled(separate.getItemCount() > 0);
 	}
 
 	private boolean confirm(String question)
